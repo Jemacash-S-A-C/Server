@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ValuateDeviceDto } from './dto/valuate-device.dto';
@@ -16,6 +16,8 @@ export interface AiValuationResult {
   device_match_valid: boolean;
   match_rejection_reason?: string;
 }
+
+const VALUATION_MODEL = 'qwen/qwen3.8-27b';
 
 @Injectable()
 export class AiEvaluationService {
@@ -45,12 +47,12 @@ export class AiEvaluationService {
 
   async valuateDevice(dto: ValuateDeviceDto): Promise<AiValuationResult> {
     if (this.isMock) {
-      throw new Error('GROQ_API_KEY no configurada — la valuación con IA no está disponible.');
+      throw new ServiceUnavailableException('El servicio de valuación necesita configuración. Contacta al equipo de Jemacash.');
     }
 
     const webPrices = await this.fetchPricesViaWebSearch(dto);
     const photoKBs = dto.photos.map((p) => Math.round(p.length / 1024));
-    this.logger.log(`AI valuate — ${dto.photos.length} fotos [${photoKBs.join(', ')} KB], web price ref: S/${Math.round(webPrices.min)}–${Math.round(webPrices.max)}, modelo: qwen3.8-27b (vision) / llama-3.3-70b (texto)`);
+    this.logger.log(`AI valuate — ${dto.photos.length} fotos [${photoKBs.join(', ')} KB], web price ref: S/${Math.round(webPrices.min)}–${Math.round(webPrices.max)}, modelo: ${VALUATION_MODEL}`);
 
     // Attempt 1: with photos (vision)
     try {
@@ -58,11 +60,11 @@ export class AiEvaluationService {
     } catch (err: unknown) {
       const status = (err as { status?: number }).status;
       // 429 = rate limit, 413 = payload too large (photos too heavy) → retry without photos
-      if (status !== 429 && status !== 413) throw err;
+      if (status !== 429 && status !== 413) throw this.valuationError(err);
       this.logger.warn(`Groq ${status} con fotos — reintentando sin imágenes`);
     }
 
-    // Attempt 2: text-only (mark as fallback so device_match_valid isn't forced false)
+    // Text-only estimates cannot verify the device shown in the photos.
     try {
       return await this.callGroq(dto, webPrices, [], true);
     } catch (err: unknown) {
@@ -70,20 +72,37 @@ export class AiEvaluationService {
       // device (e.g. a S/600 item priced at S/3500) and cause real loss. If the AI
       // can't value it, the valuation fails — that's safer than a fabricated number.
       this.logger.warn('Groq valuation failed (no mock fallback) — surfacing the error');
-      throw err;
+      throw this.valuationError(err);
     }
+  }
+
+  private valuationError(error: unknown) {
+    const status = (error as { status?: number })?.status;
+    if (status === 401) {
+      return new ServiceUnavailableException('El proveedor de IA rechazó la credencial del servidor. Contacta al equipo de Jemacash.');
+    }
+    if (status === 403 || status === 404) {
+      return new ServiceUnavailableException('El proveedor de IA no autorizó el acceso al modelo. Contacta al equipo de Jemacash.');
+    }
+    if (status === 429) {
+      return new ServiceUnavailableException('Se alcanzó el límite temporal de valuaciones. Reintenta en unos minutos.');
+    }
+    if (error instanceof TypeError) {
+      return new ServiceUnavailableException('El servidor no pudo conectarse al proveedor de IA. Reintenta en unos minutos.');
+    }
+    return new ServiceUnavailableException('El proveedor de IA no pudo procesar la valuación. Reintenta con fotos JPG o PNG claras.');
   }
 
   async ping(): Promise<{ ok: boolean; model: string; response?: string; error?: string }> {
     if (this.isMock) return { ok: false, model: 'mock', error: 'GROQ_API_KEY no configurada' };
     try {
-      const res = await this.groqChat('llama-3.3-70b-versatile', [
+      const res = await this.groqChatRaw(VALUATION_MODEL, [
         { role: 'user', content: 'Responde solo con la palabra: OK' },
       ]);
-      return { ok: true, model: 'llama-3.3-70b-versatile', response: res.slice(0, 50) };
+      return { ok: true, model: VALUATION_MODEL, response: res.slice(0, 50) };
     } catch (err: unknown) {
       const e = err as { status?: number; message?: string };
-      return { ok: false, model: 'llama-3.3-70b-versatile', error: `${e.status ?? '?'}: ${e.message ?? String(err)}` };
+      return { ok: false, model: VALUATION_MODEL, error: `${e.status ?? '?'}: ${e.message ?? String(err)}` };
     }
   }
 
@@ -109,7 +128,7 @@ export class AiEvaluationService {
       content.push({ type: 'image_url', image_url: { url: photos[i] } });
     }
 
-    const model = photos.length > 0 ? 'qwen/qwen3.8-27b' : 'llama-3.3-70b-versatile';
+    const model = VALUATION_MODEL;
     const raw = await this.groqChat(model, [
       { role: 'system', content: this.systemPrompt() },
       { role: 'user', content },
@@ -173,14 +192,10 @@ export class AiEvaluationService {
       confidence:           Math.min(1, Math.max(0, Number(json.confidence) || 0.7)),
       reasoning:            String(json.reasoning || ''),
       visual_condition:     String(json.visual_condition || dto.condition),
-      // In text-only fallback the AI can't see photos → don't penalise the user
-      // for a rate-limit retry; treat identity as unverifiable rather than invalid.
-      device_match_valid: textOnlyFallback && dto.photos.length > 0
-        ? true
-        : json.device_match_valid === true,
-      match_rejection_reason: (!textOnlyFallback || dto.photos.length === 0) && !json.device_match_valid
-        ? (json.match_rejection_reason ? String(json.match_rejection_reason) : undefined)
-        : undefined,
+      device_match_valid: photos.length > 0 && json.device_match_valid === true,
+      match_rejection_reason: textOnlyFallback
+        ? 'No se pudieron verificar las fotos. Reintenta la valuación para comprobar el equipo.'
+        : !json.device_match_valid && json.match_rejection_reason ? String(json.match_rejection_reason) : undefined,
     };
   }
 
@@ -198,7 +213,8 @@ export class AiEvaluationService {
         model,
         messages,
         response_format: { type: 'json_object' },
-        max_tokens: 1024,
+        max_completion_tokens: 1024,
+        reasoning_effort: 'none',
         temperature: 0.4,
       }),
     });
@@ -225,7 +241,7 @@ export class AiEvaluationService {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${this.groqKey}`,
       },
-      body: JSON.stringify({ model, messages, max_tokens: 256, temperature: 0 }),
+      body: JSON.stringify({ model, messages, max_completion_tokens: 256, reasoning_effort: 'none', temperature: 0 }),
     });
     if (!res.ok) {
       const body = await res.text();
@@ -384,7 +400,7 @@ export class AiEvaluationService {
   ): Promise<{ min: number; max: number; avg: number }> {
     try {
       const specs = `${dto.brand} ${dto.model} ${dto.manufacture_year} ${dto.ram} ${dto.storage}`;
-      const raw = await this.groqChatRaw('llama-3.3-70b-versatile', [
+      const raw = await this.groqChatRaw(VALUATION_MODEL, [
         {
           role: 'user',
           content:
