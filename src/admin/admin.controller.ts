@@ -5,7 +5,8 @@ import { LoanApplication, ApplicationStatus as Status } from '../applications/en
 import { User, UserRole } from '../users/entities/user.entity';
 import { Guarantee, GuaranteeStatus } from '../guarantees/entities/guarantee.entity';
 import { Evaluation, EvaluationStatus } from '../evaluation/entities/evaluation.entity';
-import { Payment, PaymentStatus } from '../payments/entities/payment.entity';
+import { loanSummaries, withRepaymentStatus } from '../applications/loan-summary';
+import { Payment } from '../payments/entities/payment.entity';
 import { Document } from '../documents/entities/document.entity';
 import { Signature } from '../signature/entities/signature.entity';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -18,24 +19,6 @@ class StaffGuard implements CanActivate {
     const user = context.switchToHttp().getRequest().user as User;
     return user.role === UserRole.Admin || user.role === UserRole.Moderator;
   }
-}
-
-function loanSummary(app: LoanApplication, principal: number, payments: Payment[]) {
-  const rate = app.monthly_rate_bps / 10000;
-  const installment = rate ? principal * rate / (1 - (1 + rate) ** -app.term_months) : principal / app.term_months;
-  const amount = Math.round(installment * 100) / 100;
-  const schedule = Array.from({ length: app.term_months }, (_, index) => {
-    const number = index + 1;
-    const paid = payments.filter(p => p.cuota_number === number && p.status === PaymentStatus.COMPLETED)
-      .reduce((sum, p) => sum + Number(p.amount), 0);
-    const balance = Math.max(0, Math.round((amount - paid) * 100) / 100);
-    const due = app.disbursed_at && new Date(app.disbursed_at);
-    if (due) due.setMonth(due.getMonth() + number);
-    const status = balance === 0 ? 'paid' : !due ? 'unscheduled' : due.getTime() < Date.now() ? 'overdue' : 'pending';
-    return { number, amount, paid, balance, due, status };
-  });
-  return { ...app, principal, schedule, paid: schedule.reduce((s, q) => s + q.paid, 0),
-    balance: schedule.reduce((s, q) => s + q.balance, 0) };
 }
 
 @Controller('admin')
@@ -52,14 +35,7 @@ export class AdminController {
       this.db.manager.find(Guarantee, { select: { id: true, name: true, user_id: true, type: true, estimated_value: true, status: true, created_at: true } }),
       this.db.manager.find(Evaluation, { select: { application_id: true, approved_amount: true } }),
     ]);
-    const amounts = new Map(evaluations.map(e => [e.application_id, e.approved_amount]));
-    const byLoan = new Map<string, Payment[]>();
-    for (const p of payments) {
-      const group = byLoan.get(p.application_id) ?? [];
-      group.push(p);
-      byLoan.set(p.application_id, group);
-    }
-    return { users, payments, guarantees, applications: apps.map(a => loanSummary(a, Number(amounts.get(a.id) ?? a.amount), byLoan.get(a.id) ?? [])) };
+    return { users, payments, guarantees, applications: loanSummaries(apps, evaluations, payments) };
   }
 
   @Get('applications/:id')
@@ -72,7 +48,7 @@ export class AdminController {
       this.db.manager.find(Document, { where: { application_id: id, user_id: app.user_id }, select: { id: true, user_id: true, application_id: true, document_type: true, original_name: true, file_size: true, mime_type: true, status: true, notes: true, created_at: true } }),
       this.db.manager.findOneBy(Signature, { application_id: id }),
     ]);
-    return { app, evaluation, documents, signature, history: app.review_history };
+    return { app: (await withRepaymentStatus(this.db.manager, [app]))[0], evaluation, documents, signature, history: app.review_history };
   }
 
   @Get('documents/:id')

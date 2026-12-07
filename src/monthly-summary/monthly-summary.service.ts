@@ -1,3 +1,4 @@
+import { withRepaymentStatus } from '../applications/loan-summary';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -53,7 +54,7 @@ export class MonthlySummaryService {
 
     for (const user of users) {
       try {
-        const [activeLoans, pendingCount] = await Promise.all([
+        const [disbursed, pendingCount] = await Promise.all([
           this.appRepo.find({
             where: { user_id: user.id, status: ApplicationStatus.DISBURSED },
           }),
@@ -65,6 +66,8 @@ export class MonthlySummaryService {
             ],
           }),
         ]);
+
+        const activeLoans = (await withRepaymentStatus(this.appRepo.manager, disbursed)).filter(a => a.status !== 'paid_off');
 
         // Skip users with no relevant activity
         if (activeLoans.length === 0 && pendingCount === 0) continue;

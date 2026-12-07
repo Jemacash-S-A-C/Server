@@ -1,3 +1,4 @@
+import { withRepaymentStatus } from './loan-summary';
 import { reviewChanges } from '../admin/live.controller';
 import { MAX_LOAN_AMOUNT } from './loan-limits';
 import {
@@ -29,20 +30,28 @@ export class ApplicationsService {
     private readonly evaluationService: EvaluationService,
   ) {}
 
-  reviews(userId: string) {
-    return this.repo.find({
+  async reviews(userId: string) {
+    const apps = await this.repo.find({
       where: { user_id: userId },
-      select: { id: true, status: true, reviewer_id: true, review_notes: true, reviewed_at: true },
+      select: { id: true, user_id: true, amount: true, term_months: true, monthly_rate_bps: true, status: true, reviewer_id: true, review_notes: true, reviewed_at: true },
       order: { updated_at: 'DESC' },
     });
+    return (await withRepaymentStatus(this.repo.manager, apps)).map(({ id, status, reviewer_id, reviewed_at, review_notes }) =>
+      ({ id, status, reviewer_id, reviewed_at, review_notes }));
   }
 
-  findAll(userId: string): Promise<LoanApplication[]> {
-    return this.repo.find({
+  async findAll(userId: string) {
+    const apps = await this.repo.find({
       where: { user_id: userId },
       relations: { guarantee: true },
       order: { created_at: 'DESC' },
     });
+    return withRepaymentStatus(this.repo.manager, apps);
+  }
+
+  async detail(id: string, userId: string) {
+    const app = await this.findOne(id, userId);
+    return (await withRepaymentStatus(this.repo.manager, [app]))[0];
   }
 
   async findOne(id: string, userId: string): Promise<LoanApplication> {

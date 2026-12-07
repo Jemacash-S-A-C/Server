@@ -28,7 +28,7 @@ export class ApplicationsController {
 
   @Get(':id')
   findOne(@Param('id') id: string, @CurrentUser() user: User) {
-    return this.applicationsService.findOne(id, user.id);
+    return this.applicationsService.detail(id, user.id);
   }
 
   /** Update amount / term / guarantee on a draft application (resume flow). */
