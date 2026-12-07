@@ -25,6 +25,11 @@ export class AuthController {
     return this.authService.login(dto);
   }
 
+  @Post('staff/login')
+  staffLogin(@Body() dto: LoginDto) {
+    return this.authService.login(dto, true);
+  }
+
   @Post('refresh')
   refresh(@Body() dto: RefreshDto) {
     return this.authService.refresh(dto.refresh_token);

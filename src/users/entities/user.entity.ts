@@ -7,6 +7,12 @@ import {
 } from 'typeorm';
 import { Session } from './session.entity';
 
+export enum UserRole {
+  Member = 'member',
+  Moderator = 'moderator',
+  Admin = 'admin',
+}
+
 @Entity('users')
 export class User {
   @PrimaryGeneratedColumn('uuid')
@@ -17,6 +23,9 @@ export class User {
 
   @Column({ unique: true, length: 254 })
   email: string;
+
+  @Column({ type: 'enum', enum: UserRole, enumName: 'users_role_enum', default: UserRole.Member })
+  role: UserRole;
 
   @Column({ nullable: true })
   password_hash: string;

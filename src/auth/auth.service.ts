@@ -2,6 +2,7 @@ import {
   Injectable,
   UnauthorizedException,
   ConflictException,
+  ForbiddenException,
   BadRequestException,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
@@ -10,7 +11,7 @@ import * as bcrypt from 'bcrypt';
 import { UsersService } from '../users/users.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
-import { User } from '../users/entities/user.entity';
+import { User, UserRole } from '../users/entities/user.entity';
 
 const ACCESS_TOKEN_EXPIRY = '15m';
 const REFRESH_TOKEN_EXPIRY_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
@@ -37,7 +38,7 @@ export class AuthService {
     return this.issueTokens(user);
   }
 
-  async login(dto: LoginDto) {
+  async login(dto: LoginDto, staffOnly = false) {
     const identifier = dto.identifier.trim().toLowerCase();
     const user = await this.usersService.findByEmail(identifier);
     if (!user) throw new UnauthorizedException('Invalid credentials');
@@ -45,6 +46,9 @@ export class AuthService {
     if (!user.password_hash) throw new UnauthorizedException('Esta cuenta usa Google para iniciar sesión');
     const valid = await bcrypt.compare(dto.password, user.password_hash);
     if (!valid) throw new UnauthorizedException('Invalid credentials');
+    if (staffOnly && user.role !== UserRole.Admin && user.role !== UserRole.Moderator) {
+      throw new ForbiddenException('El acceso está reservado al equipo de Jemacash.');
+    }
 
     return this.issueTokens(user);
   }
@@ -139,6 +143,7 @@ export class AuthService {
       full_name: user.full_name,
       email: user.email,
       phone: user.phone,
+      role: user.role,
       initials: user.full_name
         .trim()
         .split(/\s+/)
