@@ -1,3 +1,4 @@
+import { MAX_LOAN_AMOUNT } from './loan-limits';
 import {
   Injectable,
   NotFoundException,
@@ -42,7 +43,7 @@ export class ApplicationsService {
   }
 
   async create(userId: string, dto: CreateApplicationDto): Promise<LoanApplication> {
-    this.validateTerm(dto.amount, dto.term_months);
+    this.validateLoan(dto.amount, dto.term_months);
     const app = this.repo.create({ ...dto, user_id: userId, status: ApplicationStatus.DRAFT });
     return this.repo.save(app);
   }
@@ -55,7 +56,7 @@ export class ApplicationsService {
     if (dto.amount      !== undefined) app.amount      = dto.amount;
     if (dto.term_months !== undefined) app.term_months = dto.term_months;
     if (dto.guarantee_id !== undefined) app.guarantee_id = dto.guarantee_id;
-    this.validateTerm(Number(app.amount), app.term_months);
+    this.validateLoan(Number(app.amount), app.term_months);
     return this.repo.save(app);
   }
 
@@ -66,7 +67,7 @@ export class ApplicationsService {
       throw new BadRequestException('Only draft applications can be submitted');
     }
 
-    this.validateTerm(Number(app.amount), app.term_months);
+    this.validateLoan(Number(app.amount), app.term_months);
     app.status = ApplicationStatus.SUBMITTED;
     const saved = await this.repo.save(app);
 
@@ -103,7 +104,8 @@ export class ApplicationsService {
     return saved;
   }
 
-  private validateTerm(amount: number, months: number) {
+  private validateLoan(amount: number, months: number) {
+    if (amount > MAX_LOAN_AMOUNT) throw new BadRequestException('El monto máximo de un préstamo es S/ 5,000.');
     const maximum = amount > 2500 ? 5 : 3;
     if (!Number.isInteger(months) || months < 1 || months > maximum) {
       throw new BadRequestException(`Para este monto, el plazo debe ser de 1 a ${maximum} meses.`);

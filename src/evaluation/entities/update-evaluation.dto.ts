@@ -1,4 +1,5 @@
-import { IsEnum, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { MAX_LOAN_AMOUNT } from '../../applications/loan-limits';
+import { IsEnum, IsNumber, IsOptional, IsString, Max, Min } from 'class-validator';
 import { EvaluationStatus } from '../entities/evaluation.entity';
 
 export class UpdateEvaluationDto {
@@ -7,6 +8,7 @@ export class UpdateEvaluationDto {
   status?: EvaluationStatus;
 
   @IsNumber()
+  @Max(MAX_LOAN_AMOUNT)
   @Min(0)
   @IsOptional()
   approved_amount?: number;

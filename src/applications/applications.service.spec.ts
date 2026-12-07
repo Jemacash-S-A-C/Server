@@ -10,12 +10,12 @@ describe('repayment terms', () => {
   const service = new ApplicationsService(repo as unknown as Repository<LoanApplication>,
     {} as Repository<Guarantee>, {} as EvaluationService);
 
-  it.each([[100, 1], [2500, 2], [2500, 3], [2500.01, 4], [2500.01, 5]])(
+  it.each([[100, 1], [2500, 2], [2500, 3], [2500.01, 4], [2500.01, 5], [5000, 5]])(
     'accepts S/ %s over %s months', async (amount, term_months) => {
       await expect(service.create('user', { amount, term_months })).resolves.toMatchObject({ amount, term_months });
     });
 
-  it.each([[2500, 4], [2500, 5], [2501, 6], [2501, 1.5]])(
+  it.each([[2500, 4], [2500, 5], [2501, 6], [2501, 1.5], [5000.01, 1], [5000.01, 5]])(
     'rejects S/ %s over %s months', async (amount, term_months) => {
       await expect(service.create('user', { amount, term_months })).rejects.toBeInstanceOf(BadRequestException);
     });
