@@ -14,6 +14,7 @@ export interface AiValuationResult {
   reasoning: string;
   visual_condition: string;
   device_match_valid: boolean;
+  photo_verification_pending?: boolean;
   match_rejection_reason?: string;
 }
 
@@ -121,10 +122,9 @@ export class AiEvaluationService {
       | { type: 'text'; text: string }
       | { type: 'image_url'; image_url: { url: string } };
 
-    const PHOTO_LABELS = ['Vista frontal del dispositivo', 'Vista trasera del dispositivo', 'Vista general del dispositivo'];
     const content: ContentPart[] = [{ type: 'text', text: specsText }];
     for (let i = 0; i < photos.length; i++) {
-      content.push({ type: 'text', text: `--- ${PHOTO_LABELS[i] ?? `Foto ${i + 1}`} ---` });
+      content.push({ type: 'text', text: `Imagen ${i + 1}. Examina todas las vistas visibles, incluidas las agrupadas en una imagen.` });
       content.push({ type: 'image_url', image_url: { url: photos[i] } });
     }
 
@@ -193,8 +193,9 @@ export class AiEvaluationService {
       reasoning:            String(json.reasoning || ''),
       visual_condition:     String(json.visual_condition || dto.condition),
       device_match_valid: photos.length > 0 && json.device_match_valid === true,
+      photo_verification_pending: textOnlyFallback && dto.photos.length > 0,
       match_rejection_reason: textOnlyFallback
-        ? 'No se pudieron verificar las fotos. Reintenta la valuación para comprobar el equipo.'
+        ? 'El servicio alcanzó un límite al procesar las imágenes. Conservamos tus fotos. Espera unos minutos y pulsa Reintentar análisis.'
         : !json.device_match_valid && json.match_rejection_reason ? String(json.match_rejection_reason) : undefined,
     };
   }
@@ -492,7 +493,7 @@ REFERENCIA DE MERCADO:
 ${mlLine}
 
 ${photoCount > 0
-  ? `Se adjuntan ${photoCount} foto(s) etiquetadas del dispositivo (frontal, trasera, general). VERIFICA que cada foto muestra el mismo ${dto.brand} ${dto.model} declarado. Analiza daños físicos, desgaste y consistencia con la condición declarada.`
+  ? `Se adjuntan ${photoCount} imagen(es). Una imagen puede reunir varias vistas del equipo. VERIFICA cada vista visible del ${dto.brand} ${dto.model} declarado. Analiza daños físicos, desgaste y consistencia con la condición declarada.`
   : 'Sin fotos — valúa basándote en especificaciones y referencia web de precio. device_match_valid debe ser false porque no se puede verificar visualmente el dispositivo.'}`;
   }
 
