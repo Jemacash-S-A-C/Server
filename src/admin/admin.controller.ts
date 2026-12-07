@@ -1,6 +1,7 @@
+import { guaranteeRegister } from './guarantee-register';
 import { reviewQueue } from '../applications/review-queue';
 import { BadRequestException, Body, CanActivate, ConflictException, Controller, ExecutionContext, ForbiddenException, Get, Injectable, NotFoundException, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, Not } from 'typeorm';
 import { randomUUID } from 'crypto';
 import { LoanApplication, ApplicationStatus as Status } from '../applications/entities/loan-application.entity';
 import { User, UserRole } from '../users/entities/user.entity';
@@ -33,11 +34,11 @@ export class AdminController {
       this.db.manager.find(User, { select: { id: true, full_name: true, role: true, email: true, phone: true, created_at: true } }),
       this.db.manager.find(LoanApplication, { order: { updated_at: 'DESC' } }),
       this.db.manager.find(Payment, { order: { created_at: 'DESC' } }),
-      this.db.manager.find(Guarantee, { select: { id: true, name: true, user_id: true, type: true, estimated_value: true, status: true, created_at: true } }),
+      this.db.manager.find(Guarantee, { where: { status: Not(GuaranteeStatus.DRAFT) }, order: { created_at: 'DESC' }, select: { id: true, name: true, user_id: true, type: true, estimated_value: true, status: true, created_at: true } }),
       this.db.manager.find(Evaluation, { select: { application_id: true, approved_amount: true } }),
       reviewQueue(this.db.manager),
     ]);
-    return { users, payments, guarantees, applications: loanSummaries(apps, evaluations, payments).map(app => ({ ...app, queue_position: queue.get(app.id)?.queue_position ?? null })) };
+    return { users, payments, guarantees: guaranteeRegister(guarantees, apps), applications: loanSummaries(apps, evaluations, payments).map(app => ({ ...app, queue_position: queue.get(app.id)?.queue_position ?? null })) };
   }
 
   @Get('applications/:id')
