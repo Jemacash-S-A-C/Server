@@ -1,4 +1,4 @@
-import { MAX_LOAN_AMOUNT } from '../applications/loan-limits';
+import { collateralLoanLimit } from '../applications/loan-limits';
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -196,7 +196,7 @@ export class AiEvaluationService {
       condition_score:      Math.min(10, Math.max(0, Number(json.condition_score) || 7)),
       market_value_pen:     market,
       resale_value_pen:     resale,
-      max_loan_pen:         Math.min(MAX_LOAN_AMOUNT, Math.round(resale)),
+      max_loan_pen:         collateralLoanLimit(resale),
       depreciation_factors: depreciationFactors.slice(0, 5),
       confidence:           Math.min(1, Math.max(0, Number(json.confidence) || 0.7)),
       reasoning:            String(json.reasoning || ''),

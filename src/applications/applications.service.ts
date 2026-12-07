@@ -1,7 +1,7 @@
 import { reviewQueue } from './review-queue';
 import { withRepaymentStatus } from './loan-summary';
 import { reviewChanges } from '../admin/live.controller';
-import { MAX_LOAN_AMOUNT } from './loan-limits';
+import { collateralLoanLimit, MAX_LOAN_AMOUNT } from './loan-limits';
 import {
   Injectable,
   NotFoundException,
@@ -90,7 +90,7 @@ export class ApplicationsService {
 
   async create(userId: string, dto: CreateApplicationDto): Promise<LoanApplication> {
     this.validateLoan(dto.amount, dto.term_months);
-    await this.checkAvailableGuarantee(dto.guarantee_id, userId);
+    await this.checkAvailableGuarantee(dto.guarantee_id, userId, dto.amount);
     const app = this.repo.create({ ...dto, user_id: userId, monthly_rate_bps: 350, status: ApplicationStatus.DRAFT });
     return this.repo.save(app);
   }
@@ -104,7 +104,7 @@ export class ApplicationsService {
     if (dto.term_months !== undefined) app.term_months = dto.term_months;
     if (dto.guarantee_id !== undefined) app.guarantee_id = dto.guarantee_id;
     this.validateLoan(Number(app.amount), app.term_months);
-    await this.checkAvailableGuarantee(app.guarantee_id, userId);
+    await this.checkAvailableGuarantee(app.guarantee_id, userId, Number(app.amount));
     return this.repo.save(app);
   }
 
@@ -116,7 +116,7 @@ export class ApplicationsService {
     }
 
     this.validateLoan(Number(app.amount), app.term_months);
-    await this.checkAvailableGuarantee(app.guarantee_id, userId);
+    await this.checkAvailableGuarantee(app.guarantee_id, userId, Number(app.amount));
     app.status = ApplicationStatus.SUBMITTED;
     const saved = await this.repo.save(app);
 
@@ -143,12 +143,15 @@ export class ApplicationsService {
     return this.findOne(id, userId);
   }
 
-  private async checkAvailableGuarantee(id: string | null | undefined, userId: string) {
+  private async checkAvailableGuarantee(id: string | null | undefined, userId: string, amount: number) {
     if (!id) return;
-    const available = await this.guaranteeRepo.existsBy({
-      id, user_id: userId, status: In([GuaranteeStatus.ACTIVE, GuaranteeStatus.RELEASED]),
+    const available = await this.guaranteeRepo.findOne({
+      where: { id, user_id: userId, status: In([GuaranteeStatus.ACTIVE, GuaranteeStatus.RELEASED]) },
+      select: { estimated_value: true, ai_resale_value: true },
     });
     if (!available) throw new BadRequestException('La garantía no está disponible para otro préstamo.');
+    const limit = collateralLoanLimit(Number(available.ai_resale_value ?? available.estimated_value));
+    if (amount > limit) throw new BadRequestException('El monto supera el 90% del valor de la garant\u00eda.');
   }
 
   private validateLoan(amount: number, months: number) {
