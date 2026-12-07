@@ -47,6 +47,9 @@ export class LoanApplication {
   @Column({ type: 'int' })
   term_months: number;
 
+  @Column({ type: 'int', default: 125 })
+  monthly_rate_bps: number;
+
   @Column({ type: 'enum', enum: ApplicationStatus, default: ApplicationStatus.DRAFT })
   status: ApplicationStatus;
 
