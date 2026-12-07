@@ -1,3 +1,4 @@
+import { reviewQueue } from '../applications/review-queue';
 import { BadRequestException, Body, CanActivate, ConflictException, Controller, ExecutionContext, ForbiddenException, Get, Injectable, NotFoundException, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { randomUUID } from 'crypto';
@@ -28,14 +29,15 @@ export class AdminController {
 
   @Get('snapshot')
   async snapshot() {
-    const [users, apps, payments, guarantees, evaluations] = await Promise.all([
+    const [users, apps, payments, guarantees, evaluations, queue] = await Promise.all([
       this.db.manager.find(User, { select: { id: true, full_name: true, role: true, email: true, phone: true, created_at: true } }),
       this.db.manager.find(LoanApplication, { order: { updated_at: 'DESC' } }),
       this.db.manager.find(Payment, { order: { created_at: 'DESC' } }),
       this.db.manager.find(Guarantee, { select: { id: true, name: true, user_id: true, type: true, estimated_value: true, status: true, created_at: true } }),
       this.db.manager.find(Evaluation, { select: { application_id: true, approved_amount: true } }),
+      reviewQueue(this.db.manager),
     ]);
-    return { users, payments, guarantees, applications: loanSummaries(apps, evaluations, payments) };
+    return { users, payments, guarantees, applications: loanSummaries(apps, evaluations, payments).map(app => ({ ...app, queue_position: queue.get(app.id)?.queue_position ?? null })) };
   }
 
   @Get('applications/:id')
@@ -60,7 +62,7 @@ export class AdminController {
 
   @Post('applications/:id/action')
   async action(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: User,
-    @Body() body: { action?: string; notes?: string }) {
+    @Body() body: { action?: string; notes?: string; expectedReviewer?: string | null }) {
     const action = body?.action ?? '';
     const notes = typeof body?.notes === 'string' ? body.notes.trim() : '';
     if (!['claim','release','approve','reject','collect'].includes(action) || notes.length > 2000 ||
@@ -72,7 +74,7 @@ export class AdminController {
       if (app.user_id === actor.id) throw new ForbiddenException();
       if (app.status !== (action === 'collect' ? Status.APPROVED : Status.SIGNED)) throw new ConflictException('La solicitud cambió de estado.');
       if (action === 'claim') {
-        if (app.reviewer_id && app.reviewer_id !== actor.id && actor.role !== UserRole.Admin) throw new ConflictException('Solicitud asignada.');
+        if (app.reviewer_id && app.reviewer_id !== actor.id && (actor.role !== UserRole.Admin || body.expectedReviewer !== app.reviewer_id)) throw new ConflictException('Solicitud asignada.');
         app.reviewer_id = actor.id;
       } else {
         if (!app.reviewer_id || (app.reviewer_id !== actor.id && actor.role !== UserRole.Admin)) throw new ForbiddenException();
@@ -91,7 +93,7 @@ export class AdminController {
       app.review_history.push({ id: randomUUID(), actor_name: actor.full_name, action, notes, created_at: new Date().toISOString() });
       return tx.save(app);
     });
-    reviewChanges.next(app.user_id);
+    reviewChanges.next(['claim', 'release'].includes(action) ? '*' : app.user_id);
     return { status: app.status };
   }
 }

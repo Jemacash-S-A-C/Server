@@ -1,3 +1,4 @@
+import { reviewQueue } from './review-queue';
 import { withRepaymentStatus } from './loan-summary';
 import { reviewChanges } from '../admin/live.controller';
 import { MAX_LOAN_AMOUNT } from './loan-limits';
@@ -33,11 +34,17 @@ export class ApplicationsService {
   async reviews(userId: string) {
     const apps = await this.repo.find({
       where: { user_id: userId },
-      select: { id: true, guarantee_id: true, guarantee_returned_at: true, user_id: true, amount: true, term_months: true, monthly_rate_bps: true, status: true, reviewer_id: true, review_notes: true, reviewed_at: true },
+      select: { id: true, guarantee_id: true, guarantee_returned_at: true, disbursed_at: true, user_id: true, amount: true, term_months: true, monthly_rate_bps: true, status: true, reviewer_id: true, review_notes: true, reviewed_at: true },
       order: { updated_at: 'DESC' },
     });
-    return (await withRepaymentStatus(this.repo.manager, apps)).map(({ id, guarantee_id, status, reviewer_id, reviewed_at, review_notes }) =>
-      ({ id, guarantee_id, status, reviewer_id, reviewed_at, review_notes }));
+    const [summaries, queue] = await Promise.all([withRepaymentStatus(this.repo.manager, apps), reviewQueue(this.repo.manager, userId)]);
+    return summaries.map(app => ({
+      id: app.id, guarantee_id: app.guarantee_id, status: app.status, reviewer_id: app.reviewer_id,
+      reviewed_at: app.reviewed_at, review_notes: app.review_notes, disbursed_at: app.disbursed_at,
+      guarantee_returned_at: app.guarantee_returned_at, paid_off_at: 'paid_off_at' in app ? app.paid_off_at : null,
+      queue_position: app.status === ApplicationStatus.SIGNED && !app.reviewer_id ? queue.get(app.id)?.queue_position ?? null : null,
+    }));
+
   }
 
   async findAll(userId: string) {

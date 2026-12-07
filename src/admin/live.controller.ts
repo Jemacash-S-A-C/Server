@@ -12,7 +12,7 @@ export const reviewChanges = new Subject<string>();
 export class LiveController {
   @Sse('live')
   live(@CurrentUser() user: User) {
-    const changes = reviewChanges.pipe(filter(owner => owner === user.id || user.role !== UserRole.Member));
+    const changes = reviewChanges.pipe(filter(owner => owner === '*' || owner === user.id || user.role !== UserRole.Member));
     return merge(changes, timer(0, 30000)).pipe(map(() => ({ data: 'refresh' })));
   }
 }

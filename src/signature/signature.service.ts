@@ -38,7 +38,7 @@ export class SignatureService {
       await tx.save(app);
       return tx.save(Signature, { application_id: app.id, ...dto });
     });
-    reviewChanges.next(userId);
+    reviewChanges.next('*');
     return signature;
   }
 
