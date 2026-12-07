@@ -3,9 +3,10 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AiEvaluationController } from './ai-evaluation.controller';
 import { AiEvaluationService } from './ai-evaluation.service';
 import { DevicePrice } from './entities/device-price.entity';
+import { GuaranteesModule } from '../guarantees/guarantees.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([DevicePrice])],
+  imports: [GuaranteesModule, TypeOrmModule.forFeature([DevicePrice])],
   controllers: [AiEvaluationController],
   providers: [AiEvaluationService],
   exports: [AiEvaluationService],

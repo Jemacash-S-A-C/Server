@@ -20,6 +20,7 @@ export interface AiValuationResult {
 }
 
 const VALUATION_MODEL = 'qwen/qwen3.8-27b';
+type AuditedHardware = { motherboard?: string; disk?: string };
 
 @Injectable()
 export class AiEvaluationService {
@@ -47,7 +48,7 @@ export class AiEvaluationService {
     }
   }
 
-  async valuateDevice(dto: ValuateDeviceDto): Promise<AiValuationResult> {
+  async valuateDevice(dto: ValuateDeviceDto, hardware?: AuditedHardware): Promise<AiValuationResult> {
     if (this.isMock) {
       throw new ServiceUnavailableException('El servicio de valuación necesita configuración. Contacta al equipo de Jemacash.');
     }
@@ -58,7 +59,7 @@ export class AiEvaluationService {
 
     // Attempt 1: with photos (vision)
     try {
-      return await this.callGroq(dto, webPrices, dto.photos);
+      return await this.callGroq(dto, webPrices, dto.photos, false, hardware);
     } catch (err: unknown) {
       const status = (err as { status?: number }).status;
       // 429 = rate limit, 413 = payload too large (photos too heavy) → retry without photos
@@ -68,7 +69,7 @@ export class AiEvaluationService {
 
     // Text-only estimates cannot verify the device shown in the photos.
     try {
-      return await this.callGroq(dto, webPrices, [], true);
+      return await this.callGroq(dto, webPrices, [], true, hardware);
     } catch (err: unknown) {
       // No mock fallback on purpose: an invented price could massively over-value the
       // device (e.g. a S/600 item priced at S/3500) and cause real loss. If the AI
@@ -116,8 +117,11 @@ export class AiEvaluationService {
     photos: string[],
     /** True when this is a text-only retry after a rate-limited vision attempt */
     textOnlyFallback = false,
+    hardware?: AuditedHardware,
   ): Promise<AiValuationResult> {
-    const specsText = this.buildSpecsText(dto, ml, photos.length);
+    const specsText = this.buildSpecsText(dto, ml, photos.length) + (hardware
+      ? `\nDatos del auditor de hardware: CPU, GPU, RAM y almacenamiento indicados arriba proceden del reporte. Placa: ${hardware.motherboard || 'sin identificar'}. Disco: ${hardware.disk || 'sin identificar'}. Evalúa con las fotos el exterior; no penalices un componente detectado por no aparecer en las fotos.`
+      : '');
 
     type ContentPart =
       | { type: 'text'; text: string }

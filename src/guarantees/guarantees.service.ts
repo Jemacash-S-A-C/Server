@@ -38,7 +38,7 @@ export class GuaranteesService {
   }
 
   async create(userId: string, dto: CreateGuaranteeDto): Promise<Guarantee> {
-    const guarantee = this.repo.create({ ...dto, estimated_value: dto.estimated_value ?? 0, user_id: userId });
+    const guarantee = this.repo.create({ ...dto, specs: this.declaredSpecs(dto), estimated_value: dto.estimated_value ?? 0, user_id: userId });
     return this.repo.save(guarantee);
   }
 
@@ -48,6 +48,7 @@ export class GuaranteesService {
   async createDraft(userId: string, dto: CreateGuaranteeDto): Promise<Guarantee> {
     const guarantee = this.repo.create({
       ...dto,
+      specs: this.declaredSpecs(dto),
       estimated_value: dto.estimated_value ?? 0,
       user_id: userId,
       status: GuaranteeStatus.DRAFT,
@@ -114,6 +115,11 @@ export class GuaranteesService {
     g.specs = mergedSpecs;
 
     return this.repo.save(g);
+  }
+
+  private declaredSpecs(dto: CreateGuaranteeDto) {
+    if (!dto.specs) return null;
+    return Object.fromEntries(Object.entries(dto.specs).filter(([key]) => !key.startsWith('audit_')));
   }
 
   private checkDiscrepancies(

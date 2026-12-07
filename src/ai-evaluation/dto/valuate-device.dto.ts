@@ -1,8 +1,12 @@
 import {
-  IsString, IsOptional, IsArray, IsBoolean, MaxLength,
+  IsString, IsOptional, IsArray, IsBoolean, IsUUID, MaxLength,
 } from 'class-validator';
 
 export class ValuateDeviceDto {
+  @IsOptional()
+  @IsUUID()
+  guarantee_id?: string;
+
   @IsString()
   @MaxLength(50)
   device_category: string;
