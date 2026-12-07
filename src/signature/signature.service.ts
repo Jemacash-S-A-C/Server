@@ -2,8 +2,7 @@ import {
   Injectable,
   NotFoundException,
   ConflictException,
-  Inject,
-  forwardRef,
+  BadRequestException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -11,49 +10,36 @@ import { Signature } from './entities/signature.entity';
 import { CreateSignatureDto } from './dto/create-signature.dto';
 import { LoanApplication, ApplicationStatus } from '../applications/entities/loan-application.entity';
 import { Guarantee, GuaranteeStatus } from '../guarantees/entities/guarantee.entity';
-import { ApplicationsService } from '../applications/applications.service';
+import { reviewChanges } from '../admin/live.controller';
 
 @Injectable()
 export class SignatureService {
   constructor(
     @InjectRepository(Signature)
     private readonly repo: Repository<Signature>,
-
-    @InjectRepository(LoanApplication)
-    private readonly appRepo: Repository<LoanApplication>,
-
-    @InjectRepository(Guarantee)
-    private readonly guaranteeRepo: Repository<Guarantee>,
-
-    @Inject(forwardRef(() => ApplicationsService))
-    private readonly applicationsService: ApplicationsService,
   ) {}
 
   async create(
     applicationId: string,
+    userId: string,
     dto: CreateSignatureDto,
   ): Promise<Signature> {
-    const existing = await this.repo.findOne({ where: { application_id: applicationId } });
-    if (existing) throw new ConflictException('Signature already exists for this application');
-
-    const sig = this.repo.create({ application_id: applicationId, ...dto });
-    const saved = await this.repo.save(sig);
-
-    // Pledge the guarantee now that the user has committed by signing
-    const app = await this.appRepo.findOne({ where: { id: applicationId } });
-    if (app?.guarantee_id) {
-      await this.guaranteeRepo.update(
-        { id: app.guarantee_id },
-        { status: GuaranteeStatus.PLEDGED },
-      );
-    }
-
-    // Signing always results in immediate approval.
-    // The AI audit + hardware check already validated the device before the user
-    // reached the signing step, so no manual review is needed.
-    await this.applicationsService.updateStatus(applicationId, ApplicationStatus.APPROVED);
-
-    return saved;
+    const signature = await this.repo.manager.transaction(async tx => {
+      const app = await tx.findOne(LoanApplication, { where: { id: applicationId, user_id: userId }, lock: { mode: 'pessimistic_write' } });
+      if (!app) throw new NotFoundException();
+      const existing = await tx.findOneBy(Signature, { application_id: app.id });
+      if (existing) return existing;
+      if (app.status !== ApplicationStatus.SUBMITTED) throw new BadRequestException('La solicitud no está lista para firmar.');
+      if (app.guarantee_id) {
+        const pledged = await tx.update(Guarantee, { id: app.guarantee_id, user_id: userId, status: GuaranteeStatus.ACTIVE }, { status: GuaranteeStatus.PLEDGED });
+        if (!pledged.affected) throw new ConflictException('La garantía ya no está disponible.');
+      }
+      app.status = ApplicationStatus.SIGNED;
+      await tx.save(app);
+      return tx.save(Signature, { application_id: app.id, ...dto });
+    });
+    reviewChanges.next(userId);
+    return signature;
   }
 
   async findByApplication(applicationId: string): Promise<Signature> {

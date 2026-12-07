@@ -21,6 +21,11 @@ export class ApplicationsController {
     return this.applicationsService.create(user.id, dto);
   }
 
+  @Get('reviews')
+  reviews(@CurrentUser() user: User) {
+    return this.applicationsService.reviews(user.id);
+  }
+
   @Get(':id')
   findOne(@Param('id') id: string, @CurrentUser() user: User) {
     return this.applicationsService.findOne(id, user.id);
@@ -35,12 +40,6 @@ export class ApplicationsController {
   @Post(':id/submit')
   submit(@Param('id') id: string, @CurrentUser() user: User) {
     return this.applicationsService.submit(id, user.id);
-  }
-
-  // Provisional bypass — remove when real admin approval flow is implemented
-  @Patch(':id/approve-bypass')
-  approveBypass(@Param('id') id: string, @CurrentUser() user: User) {
-    return this.applicationsService.approveBypass(id, user.id);
   }
 
   /** User cancels their own application before signing. */

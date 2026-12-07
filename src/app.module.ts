@@ -1,3 +1,5 @@
+import { LiveController } from './admin/live.controller';
+import { AdminController } from './admin/admin.controller';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigModule } from '@nestjs/config';
@@ -28,6 +30,7 @@ import { PasswordResetToken } from './auth/entities/password-reset-token.entity'
 import { DevicePrice } from './ai-evaluation/entities/device-price.entity';
 
 @Module({
+  controllers: [LiveController, AdminController],
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     TypeOrmModule.forRoot({

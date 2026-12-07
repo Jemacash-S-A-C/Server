@@ -1,3 +1,5 @@
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { User } from '../users/entities/user.entity';
 import { Body, Controller, Get, Inject, Param, Patch, UseGuards, forwardRef } from '@nestjs/common';
 import { EvaluationService } from './evaluation.service';
 import { UpdateEvaluationDto } from './entities/update-evaluation.dto';
@@ -14,22 +16,17 @@ export class EvaluationController {
   ) {}
 
   @Get()
-  findOne(@Param('applicationId') applicationId: string) {
+  async findOne(@Param('applicationId') applicationId: string, @CurrentUser() user: User) {
+    await this.applicationsService.findOne(applicationId, user.id);
     return this.evaluationService.findByApplication(applicationId);
   }
 
   @Patch()
   async update(
     @Param('applicationId') applicationId: string,
+    @CurrentUser() user: User,
     @Body() dto: UpdateEvaluationDto,
   ) {
-    const { evaluation, newApplicationStatus } = await this.evaluationService.update(
-      applicationId,
-      dto,
-    );
-    if (newApplicationStatus !== null) {
-      await this.applicationsService.updateStatus(applicationId, newApplicationStatus);
-    }
-    return evaluation;
+    return this.evaluationService.update(applicationId, user.id, dto);
   }
 }

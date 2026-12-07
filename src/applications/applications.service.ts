@@ -1,3 +1,4 @@
+import { reviewChanges } from '../admin/live.controller';
 import { MAX_LOAN_AMOUNT } from './loan-limits';
 import {
   Injectable,
@@ -27,6 +28,14 @@ export class ApplicationsService {
     @Inject(forwardRef(() => EvaluationService))
     private readonly evaluationService: EvaluationService,
   ) {}
+
+  reviews(userId: string) {
+    return this.repo.find({
+      where: { user_id: userId },
+      select: { id: true, status: true, reviewer_id: true, review_notes: true, reviewed_at: true },
+      order: { updated_at: 'DESC' },
+    });
+  }
 
   findAll(userId: string): Promise<LoanApplication[]> {
     return this.repo.find({
@@ -81,7 +90,6 @@ export class ApplicationsService {
 
   /**
    * User-initiated cancellation before signing.
-   * Sets status to CANCELLED and frees the guarantee (in case it was ever pledged).
    */
   async cancel(id: string, userId: string): Promise<LoanApplication> {
     const app = await this.findOne(id, userId);
@@ -90,18 +98,9 @@ export class ApplicationsService {
       throw new BadRequestException('Only draft or submitted applications can be cancelled');
     }
 
-    app.status = ApplicationStatus.CANCELLED;
-    const saved = await this.repo.save(app);
-
-    // Free the guarantee regardless — defensive in case it was pledged
-    if (saved.guarantee_id) {
-      await this.guaranteeRepo.update(
-        { id: saved.guarantee_id, user_id: userId },
-        { status: GuaranteeStatus.ACTIVE },
-      );
-    }
-
-    return saved;
+    const cancelled = await this.repo.update({ id, user_id: userId, status: app.status }, { status: ApplicationStatus.CANCELLED });
+    if (!cancelled.affected) throw new BadRequestException('La solicitud cambió de estado.');
+    return this.findOne(id, userId);
   }
 
   private validateLoan(amount: number, months: number) {
@@ -110,19 +109,6 @@ export class ApplicationsService {
     if (!Number.isInteger(months) || months < 1 || months > maximum) {
       throw new BadRequestException(`Para este monto, el plazo debe ser de 1 a ${maximum} meses.`);
     }
-  }
-
-  async updateStatus(id: string, status: ApplicationStatus): Promise<LoanApplication> {
-    const app = await this.repo.findOne({ where: { id } });
-    if (!app) throw new NotFoundException('Application not found');
-    app.status = status;
-    return this.repo.save(app);
-  }
-
-  // Provisional bypass — remove when real admin approval flow is implemented
-  async approveBypass(id: string, userId: string): Promise<LoanApplication> {
-    await this.findOne(id, userId);
-    return this.updateStatus(id, ApplicationStatus.APPROVED);
   }
 
   /**
@@ -135,9 +121,11 @@ export class ApplicationsService {
     if (app.status !== ApplicationStatus.APPROVED) {
       throw new BadRequestException('Only approved applications can be disbursed');
     }
-    app.status      = ApplicationStatus.DISBURSED;
-    app.disbursed_at = new Date();
-    return this.repo.save(app);
+    const now = new Date();
+    const result = await this.repo.update({ id, user_id: userId, status: ApplicationStatus.APPROVED }, { status: ApplicationStatus.DISBURSED, disbursed_at: now, collected_at: now, pickup_accepted_at: now });
+    if (!result.affected) throw new BadRequestException('La solicitud cambió de estado.');
+    reviewChanges.next(userId);
+    return this.findOne(id, userId);
   }
 
   /**

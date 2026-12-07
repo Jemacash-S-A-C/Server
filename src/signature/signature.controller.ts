@@ -21,15 +21,15 @@ export class SignatureController {
     @CurrentUser() user: User,
     @Body() dto: CreateSignatureDto,
   ) {
-    // Verify ownership before proceeding
-    await this.applicationsService.findOne(applicationId, user.id);
-    return this.signatureService.create(applicationId, dto);
+    return this.signatureService.create(applicationId, user.id, dto);
   }
 
   @Get()
-  findOne(
+  async findOne(
     @Param('applicationId') applicationId: string,
+    @CurrentUser() user: User,
   ) {
+    await this.applicationsService.findOne(applicationId, user.id);
     return this.signatureService.findByApplication(applicationId);
   }
 }

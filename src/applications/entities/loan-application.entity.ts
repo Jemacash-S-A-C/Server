@@ -57,6 +57,24 @@ export class LoanApplication {
   @Column({ type: 'timestamptz', nullable: true, default: null })
   disbursed_at: Date | null;
 
+  @Column({ type: 'uuid', nullable: true })
+  reviewer_id: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  review_notes: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  reviewed_at: Date | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  collected_at: Date | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  pickup_accepted_at: Date | null;
+
+  @Column({ type: 'jsonb', select: false, default: () => "'[]'::jsonb" })
+  review_history: { id: string; actor_name: string; action: string; notes: string; created_at: string }[];
+
   @CreateDateColumn()
   created_at: Date;
 

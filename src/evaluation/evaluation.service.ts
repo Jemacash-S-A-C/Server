@@ -1,13 +1,13 @@
 import {
   Injectable,
   NotFoundException,
-  BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { Evaluation, EvaluationStatus } from './entities/evaluation.entity';
+import { Evaluation } from './entities/evaluation.entity';
 import { UpdateEvaluationDto } from './entities/update-evaluation.dto';
-import { ApplicationStatus } from '../applications/entities/loan-application.entity';
+import { LoanApplication, ApplicationStatus } from '../applications/entities/loan-application.entity';
 
 @Injectable()
 export class EvaluationService {
@@ -30,28 +30,18 @@ export class EvaluationService {
 
   async update(
     applicationId: string,
+    userId: string,
     dto: UpdateEvaluationDto,
-  ): Promise<{ evaluation: Evaluation; newApplicationStatus: ApplicationStatus | null }> {
-    const ev = await this.findByApplication(applicationId);
-
-    // Only block status changes on already-resolved evaluations.
-    // Metadata-only updates (approved_amount, risk_score, notes) are always allowed.
-    if (dto.status !== undefined && ev.status !== EvaluationStatus.PENDING) {
-      throw new BadRequestException('Evaluation already resolved');
-    }
-
-    Object.assign(ev, dto);
-    const saved = await this.repo.save(ev);
-
-    // Only change application status when evaluation is explicitly approved/rejected.
-    // A null return means "no application status change needed".
-    const newApplicationStatus =
-      dto.status === EvaluationStatus.APPROVED
-        ? ApplicationStatus.APPROVED
-        : dto.status === EvaluationStatus.REJECTED
-        ? ApplicationStatus.REJECTED
-        : null;
-
-    return { evaluation: saved, newApplicationStatus };
+  ): Promise<Evaluation> {
+    return this.repo.manager.transaction(async tx => {
+      const app = await tx.findOne(LoanApplication, {
+        where: { id: applicationId, user_id: userId }, lock: { mode: 'pessimistic_write' },
+      });
+      if (!app) throw new NotFoundException();
+      if (app.status !== ApplicationStatus.SUBMITTED || dto.status !== undefined) throw new ForbiddenException();
+      const ev = await tx.findOneBy(Evaluation, { application_id: applicationId });
+      if (!ev) throw new NotFoundException('Evaluation not found');
+      return tx.save(Object.assign(ev, dto));
+    });
   }
 }
