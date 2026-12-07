@@ -140,6 +140,13 @@ export class AiEvaluationService {
     ]);
 
     const json = JSON.parse(raw) as Partial<AiValuationResult>;
+    const depreciationFactors = Array.isArray(json.depreciation_factors)
+      ? json.depreciation_factors.filter((factor): factor is string => {
+          if (typeof factor !== 'string') return false;
+          const text = factor.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+          return !/\bcatalog(?:o|ue)?\b|\b(?:modelo|marca)\s+(?:no registrad[oa]|no listad[oa]|desconocid[oa])\b|\b(?:ingres[oa]|introducid[oa]|registrad[oa]|digitad[oa])\s+manual(?:mente)?\b/.test(text);
+        })
+      : [];
 
     let market = Math.max(0, Number(json.market_value_pen) || 0);
     let resale = Math.max(0, Number(json.resale_value_pen) || 0);
@@ -176,7 +183,7 @@ export class AiEvaluationService {
       const confidence = Math.min(1, Math.max(0, Number(json.confidence) || 0.7));
       const confidenceFactor = confidence < 0.6 ? 0.90 : 1.0;
       // D — each detected depreciation factor shaves a bit off the resale, capped at -10%.
-      const depCount = Array.isArray(json.depreciation_factors) ? json.depreciation_factors.length : 0;
+      const depCount = depreciationFactors.length;
       const depFactor = Math.max(0.90, 1 - depCount * 0.02);
 
       market = Math.round(ml.avg > 0 ? ml.avg : ml.min); // representative price (median on MercadoLibre)
@@ -191,9 +198,7 @@ export class AiEvaluationService {
       // Max loan = full resale value: that's what we could recover by reselling
       // the device, so it's the most attractive offer we can responsibly make.
       max_loan_pen:         Math.round(resale),
-      depreciation_factors: Array.isArray(json.depreciation_factors)
-        ? (json.depreciation_factors as string[]).slice(0, 5)
-        : [],
+      depreciation_factors: depreciationFactors.slice(0, 5),
       confidence:           Math.min(1, Math.max(0, Number(json.confidence) || 0.7)),
       reasoning:            String(json.reasoning || ''),
       visual_condition:     String(json.visual_condition || dto.condition),
@@ -455,6 +460,7 @@ disponible en el mercado peruano de segunda mano (OLX, Facebook Marketplace, Mer
 NUNCA sobrevalores un dispositivo: si hay duda, usa el precio más bajo.
 
 REGLA CRÍTICA DE PRECIO POR CONDICIÓN (obligatoria):
+- Valora por igual modelos seleccionados y escritos a mano. La presencia en el catálogo de Jemacash es irrelevante para el valor de mercado, reventa, confianza, validación visual y factores de depreciación.
 - Condición "excelente": resale_value_pen puede estar cerca del precio mínimo web.
 - Condición "bueno": resale_value_pen debe ser un 25-35% MENOR al precio mínimo web.
 - Condición "regular": resale_value_pen debe ser un 45-55% MENOR al precio mínimo web.
