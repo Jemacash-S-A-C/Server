@@ -44,7 +44,7 @@ export class ApplicationsService {
 
   async create(userId: string, dto: CreateApplicationDto): Promise<LoanApplication> {
     this.validateLoan(dto.amount, dto.term_months);
-    const app = this.repo.create({ ...dto, user_id: userId, monthly_rate_bps: 500, status: ApplicationStatus.DRAFT });
+    const app = this.repo.create({ ...dto, user_id: userId, monthly_rate_bps: 350, status: ApplicationStatus.DRAFT });
     return this.repo.save(app);
   }
 
