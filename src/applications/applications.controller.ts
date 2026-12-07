@@ -37,6 +37,11 @@ export class ApplicationsController {
     return this.applicationsService.update(id, user.id, dto);
   }
 
+  @Patch(':id/guarantee-return')
+  confirmReturn(@Param('id') id: string, @CurrentUser() user: User) {
+    return this.applicationsService.confirmReturn(id, user.id);
+  }
+
   @Post(':id/submit')
   submit(@Param('id') id: string, @CurrentUser() user: User) {
     return this.applicationsService.submit(id, user.id);

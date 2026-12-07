@@ -67,8 +67,10 @@ export class GuaranteesService {
         );
       }
     }
-    g.status = GuaranteeStatus.ACTIVE;
-    return this.repo.save(g);
+    if (g.status === GuaranteeStatus.ACTIVE) return g;
+    const result = await this.repo.update({ id, user_id: userId, status: GuaranteeStatus.DRAFT }, { status: GuaranteeStatus.ACTIVE });
+    if (!result.affected) throw new BadRequestException('La garantía no está en registro.');
+    return this.findOne(id, userId);
   }
 
   async findOne(id: string, userId: string): Promise<Guarantee> {

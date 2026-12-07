@@ -67,7 +67,7 @@ export class MonthlySummaryService {
           }),
         ]);
 
-        const activeLoans = (await withRepaymentStatus(this.appRepo.manager, disbursed)).filter(a => a.status !== 'paid_off');
+        const activeLoans = (await withRepaymentStatus(this.appRepo.manager, disbursed)).filter(a => a.status !== 'paid_off' && a.status !== 'awaiting_return');
 
         // Skip users with no relevant activity
         if (activeLoans.length === 0 && pendingCount === 0) continue;

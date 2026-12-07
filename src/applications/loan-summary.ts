@@ -29,7 +29,8 @@ export function loanSummary(app: LoanApplication, principal: number, payments: P
   const settled = [ApplicationStatus.DISBURSED, ApplicationStatus.DEFAULTED].includes(app.status)
     && amount > 0 && schedule.every(q => q.balance === 0);
   const paid_off_at = settled ? lastSettlement : null;
-  return { ...app, status: settled ? 'paid_off' as const : app.status, paid_off_at, principal, schedule, paid: schedule.reduce((s, q) => s + q.paid, 0),
+  const settlementStatus = app.guarantee_id && !app.guarantee_returned_at ? 'awaiting_return' : 'paid_off';
+  return { ...app, status: settled ? settlementStatus : app.status, paid_off_at, principal, schedule, paid: schedule.reduce((s, q) => s + q.paid, 0),
     balance: schedule.reduce((s, q) => s + q.balance, 0) };
 }
 

@@ -5,7 +5,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { Signature } from './entities/signature.entity';
 import { CreateSignatureDto } from './dto/create-signature.dto';
 import { LoanApplication, ApplicationStatus } from '../applications/entities/loan-application.entity';
@@ -31,7 +31,7 @@ export class SignatureService {
       if (existing) return existing;
       if (app.status !== ApplicationStatus.SUBMITTED) throw new BadRequestException('La solicitud no está lista para firmar.');
       if (app.guarantee_id) {
-        const pledged = await tx.update(Guarantee, { id: app.guarantee_id, user_id: userId, status: GuaranteeStatus.ACTIVE }, { status: GuaranteeStatus.PLEDGED });
+        const pledged = await tx.update(Guarantee, { id: app.guarantee_id, user_id: userId, status: In([GuaranteeStatus.ACTIVE, GuaranteeStatus.RELEASED]) }, { status: GuaranteeStatus.PLEDGED });
         if (!pledged.affected) throw new ConflictException('La garantía ya no está disponible.');
       }
       app.status = ApplicationStatus.SIGNED;

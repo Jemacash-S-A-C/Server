@@ -9,7 +9,7 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, IsNull, Not, Repository } from 'typeorm';
 import {
   LoanApplication,
   ApplicationStatus,
@@ -33,11 +33,11 @@ export class ApplicationsService {
   async reviews(userId: string) {
     const apps = await this.repo.find({
       where: { user_id: userId },
-      select: { id: true, user_id: true, amount: true, term_months: true, monthly_rate_bps: true, status: true, reviewer_id: true, review_notes: true, reviewed_at: true },
+      select: { id: true, guarantee_id: true, guarantee_returned_at: true, user_id: true, amount: true, term_months: true, monthly_rate_bps: true, status: true, reviewer_id: true, review_notes: true, reviewed_at: true },
       order: { updated_at: 'DESC' },
     });
-    return (await withRepaymentStatus(this.repo.manager, apps)).map(({ id, status, reviewer_id, reviewed_at, review_notes }) =>
-      ({ id, status, reviewer_id, reviewed_at, review_notes }));
+    return (await withRepaymentStatus(this.repo.manager, apps)).map(({ id, guarantee_id, status, reviewer_id, reviewed_at, review_notes }) =>
+      ({ id, guarantee_id, status, reviewer_id, reviewed_at, review_notes }));
   }
 
   async findAll(userId: string) {
@@ -60,8 +60,30 @@ export class ApplicationsService {
     return app;
   }
 
+  async confirmReturn(id: string, userId: string) {
+    await this.repo.manager.transaction(async tx => {
+      const app = await tx.findOne(LoanApplication, { where: { id, user_id: userId }, lock: { mode: 'pessimistic_write' } });
+      if (!app) throw new NotFoundException();
+      if (app.guarantee_returned_at) return;
+      const [summary] = await withRepaymentStatus(tx, [app]);
+      if (summary.status !== 'awaiting_return') throw new BadRequestException('La solicitud no tiene una devolución pendiente.');
+      const otherPledge = await tx.existsBy(LoanApplication, {
+        id: Not(id), guarantee_id: app.guarantee_id, guarantee_returned_at: IsNull(),
+        status: In([ApplicationStatus.SIGNED, ApplicationStatus.APPROVED, ApplicationStatus.DISBURSED, ApplicationStatus.DEFAULTED]),
+      });
+      if (otherPledge) throw new BadRequestException('La garantía está vinculada a otro préstamo.');
+      const released = await tx.update(Guarantee, { id: app.guarantee_id, user_id: userId,
+        status: In([GuaranteeStatus.PLEDGED, GuaranteeStatus.SEIZED]) }, { status: GuaranteeStatus.RELEASED });
+      if (!released.affected) throw new BadRequestException('La garantía no está en custodia.');
+      await tx.update(LoanApplication, { id }, { guarantee_returned_at: new Date() });
+    });
+    reviewChanges.next(userId);
+    return this.detail(id, userId);
+  }
+
   async create(userId: string, dto: CreateApplicationDto): Promise<LoanApplication> {
     this.validateLoan(dto.amount, dto.term_months);
+    await this.checkAvailableGuarantee(dto.guarantee_id, userId);
     const app = this.repo.create({ ...dto, user_id: userId, monthly_rate_bps: 350, status: ApplicationStatus.DRAFT });
     return this.repo.save(app);
   }
@@ -75,6 +97,7 @@ export class ApplicationsService {
     if (dto.term_months !== undefined) app.term_months = dto.term_months;
     if (dto.guarantee_id !== undefined) app.guarantee_id = dto.guarantee_id;
     this.validateLoan(Number(app.amount), app.term_months);
+    await this.checkAvailableGuarantee(app.guarantee_id, userId);
     return this.repo.save(app);
   }
 
@@ -86,6 +109,7 @@ export class ApplicationsService {
     }
 
     this.validateLoan(Number(app.amount), app.term_months);
+    await this.checkAvailableGuarantee(app.guarantee_id, userId);
     app.status = ApplicationStatus.SUBMITTED;
     const saved = await this.repo.save(app);
 
@@ -110,6 +134,14 @@ export class ApplicationsService {
     const cancelled = await this.repo.update({ id, user_id: userId, status: app.status }, { status: ApplicationStatus.CANCELLED });
     if (!cancelled.affected) throw new BadRequestException('La solicitud cambió de estado.');
     return this.findOne(id, userId);
+  }
+
+  private async checkAvailableGuarantee(id: string | null | undefined, userId: string) {
+    if (!id) return;
+    const available = await this.guaranteeRepo.existsBy({
+      id, user_id: userId, status: In([GuaranteeStatus.ACTIVE, GuaranteeStatus.RELEASED]),
+    });
+    if (!available) throw new BadRequestException('La garantía no está disponible para otro préstamo.');
   }
 
   private validateLoan(amount: number, months: number) {

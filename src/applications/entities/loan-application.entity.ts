@@ -75,6 +75,9 @@ export class LoanApplication {
   @Column({ type: 'jsonb', select: false, default: () => "'[]'::jsonb" })
   review_history: { id: string; actor_name: string; action: string; notes: string; created_at: string }[];
 
+  @Column({ type: 'timestamptz', nullable: true })
+  guarantee_returned_at: Date | null;
+
   @CreateDateColumn()
   created_at: Date;
 

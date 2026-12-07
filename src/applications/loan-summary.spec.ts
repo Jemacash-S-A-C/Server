@@ -15,3 +15,10 @@ it('closes a historical loan on the date its last outstanding cent was received'
   const result = loanSummary(app, 100, [payment(2, 25, 3), payment(1, 50, 1), payment(2, 25, 2), payment(2, 1, 4)]);
   expect(result).toMatchObject({ status: 'paid_off', balance: 0, paid_off_at: new Date(2026, 0, 3) });
 });
+
+it('waits for the pledged equipment to be returned after full repayment', () => {
+  const secured = { ...app, guarantee_id: 'equipment' };
+  const payments = [payment(1, 50, 1), payment(2, 50, 2)];
+  expect(loanSummary(secured, 100, payments).status).toBe('awaiting_return');
+  expect(loanSummary({ ...secured, guarantee_returned_at: new Date() }, 100, payments).status).toBe('paid_off');
+});
