@@ -12,7 +12,7 @@ describe('repayment terms', () => {
 
   it.each([[100, 1], [2500, 2], [2500, 3], [2500.01, 4], [2500.01, 5], [5000, 5]])(
     'accepts S/ %s over %s months', async (amount, term_months) => {
-      await expect(service.create('user', { amount, term_months })).resolves.toMatchObject({ amount, term_months, monthly_rate_bps: 500 });
+      await expect(service.create('user', { amount, term_months })).resolves.toMatchObject({ amount, term_months, monthly_rate_bps: 350 });
     });
 
   it.each([[2500, 4], [2500, 5], [2501, 6], [2501, 1.5], [5000.01, 1], [5000.01, 5]])(
