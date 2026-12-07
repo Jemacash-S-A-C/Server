@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ValuateDeviceDto } from './dto/valuate-device.dto';
 import { DevicePrice } from './entities/device-price.entity';
+import { createHash } from 'node:crypto';
 
 export interface AiValuationResult {
   condition_score: number;
@@ -256,9 +257,10 @@ export class AiEvaluationService {
 
   /** Normalized cache key for a device's market price. */
   private priceCacheKey(dto: ValuateDeviceDto): string {
-    return [dto.brand, dto.model, dto.manufacture_year, dto.ram, dto.storage]
-      .map((s) => String(s ?? '').trim().toLowerCase())
-      .join('|');
+    const fields = [dto.device_category, dto.brand, dto.model, dto.manufacture_year,
+      dto.processor, dto.gpu_name, dto.ram, dto.storage];
+    return createHash('sha256').update(JSON.stringify(fields.map(value =>
+      (value ?? '').trim().toLowerCase().replace(/\s+/g, ' ')))).digest('hex');
   }
 
   /** Lazy per-model price cache: reuse a stored market price (within TTL) before
@@ -370,15 +372,17 @@ export class AiEvaluationService {
     const token = await this.getMeliAccessToken();
     if (!token) return { min: 0, max: 0, avg: 0 };
     try {
-      const q = encodeURIComponent(`${dto.brand} ${dto.model} ${dto.ram} ${dto.storage}`.replace(/\s+/g, ' ').trim());
+      const device = dto.device_category === 'desktop' ? 'PC de escritorio completa' : `${dto.brand} ${dto.model}`;
+      const q = encodeURIComponent([device, dto.processor, dto.gpu_name, dto.ram, dto.storage].filter(Boolean).join(' '));
       const url = `https://api.mercadolibre.com/sites/MPE/search?q=${q}&condition=used&limit=50`;
       const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
       if (!res.ok) {
         this.logger.debug(`MercadoLibre ${res.status} — falling back to LLM pricing`);
         return { min: 0, max: 0, avg: 0 };
       }
-      const data = (await res.json()) as { results?: { price?: number; currency_id?: string }[] };
+      const data = (await res.json()) as { results?: { title?: string; price?: number; currency_id?: string }[] };
       const prices = (data.results ?? [])
+        .filter(r => dto.device_category !== 'desktop' || this.comparableDesktop(r.title ?? '', dto))
         .filter((r) => (r.currency_id ?? 'PEN') === 'PEN')
         .map((r) => Number(r.price))
         .filter((p) => p > 0)
@@ -396,11 +400,22 @@ export class AiEvaluationService {
     }
   }
 
+  private comparableDesktop(title: string, dto: ValuateDeviceDto): boolean {
+    if (!/^(?:pc\b|computador[a]?\b|ordenador\b|desktop\b|torre\s+(?:gamer|completa)\b)/i.test(title.trim())) return false;
+    const modelNumbers = (text: string) => (text.toLowerCase().match(/\d{3,5}(?:\s*(?:ti\s*super|super|ti|xtx?|x3d)|[a-z]+\d*)?/g) ?? [])
+      .map(model => model.replace(/\s/g, ''));
+    const listed = modelNumbers(title);
+    const components = [dto.processor, dto.gpu_name].filter((name): name is string => !!name);
+    return components.length > 0 && components.every(name => listed.includes(modelNumbers(name)[0]));
+  }
+
   private async estimatePriceFromKnowledge(
     dto: ValuateDeviceDto,
   ): Promise<{ min: number; max: number; avg: number }> {
     try {
-      const specs = `${dto.brand} ${dto.model} ${dto.manufacture_year} ${dto.ram} ${dto.storage}`;
+      const specs = [dto.device_category === 'desktop' ? 'PC de escritorio completa' : dto.device_category,
+        dto.brand, dto.model, dto.manufacture_year, `CPU ${dto.processor}`, dto.gpu_name && `GPU ${dto.gpu_name}`,
+        dto.ram, dto.storage].filter(Boolean).join(' ');
       const raw = await this.groqChatRaw(VALUATION_MODEL, [
         {
           role: 'user',
@@ -484,6 +499,7 @@ ESPECIFICACIONES:
 - Marca / Modelo: ${dto.brand} ${dto.model}
 - Año: ${dto.manufacture_year}
 - Procesador: ${dto.processor}
+- Gráficos: ${dto.gpu_name || 'sin identificar; no deduzcas el chip por la carcasa'}
 - RAM: ${dto.ram}
 - Almacenamiento: ${dto.storage}${dto.battery_health ? `\n- Salud batería: ${dto.battery_health}%` : ''}
 - Condición declarada: ${dto.condition}

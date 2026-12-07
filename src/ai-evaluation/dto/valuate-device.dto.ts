@@ -23,6 +23,11 @@ export class ValuateDeviceDto {
   @MaxLength(200)
   processor: string;
 
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  gpu_name?: string;
+
   @IsString()
   @MaxLength(50)
   ram: string;
